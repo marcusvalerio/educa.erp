@@ -25,6 +25,7 @@ import { EntityDrawer } from "./EntityDrawer";
 import { RelatedList } from "./RelatedList";
 import type { EntityFormMode } from "./EntityForm";
 import { lookupCep, maskCep, maskCpfCnpj } from "@/lib/cadastros/masks";
+import { ESTADOS_UF } from "@/lib/cadastros/constants";
 
 // Cadastros com CRUD completo (produtos, clientes, fornecedores, frota,
 // locais). Mesmo padrão visual das listas (DataTable + estado na URL),
@@ -446,12 +447,19 @@ function CadastroInner<T extends BaseEntity>({ config }: { config: CadastroConfi
               const values = { ...prev.values, [key]: value };
               // Estrangeiro não pode ficar com país "BR": obriga escolher o país.
               if (key === "tipo" && value === "Estrangeiro" && "pais" in prev.values && (!prev.values.pais || prev.values.pais === "BR")) values.pais = "";
+              // País fora do Brasil: o parceiro passa a Estrangeiro (Tax ID livre,
+              // sem UF) e a UF brasileira escolhida antes é descartada.
+              if (key === "pais" && value && value !== "BR" && "tipo" in prev.values && prev.values.tipo !== "Estrangeiro") {
+                values.tipo = "Estrangeiro";
+                if ("documento" in prev.values) values.documento = "";
+              }
+              if (key === "pais" && value && value !== "BR" && ESTADOS_UF.includes(String(prev.values.estado ?? "") as never)) values.estado = "";
               // Trocar o tipo de pessoa limpa o documento (CPF ≠ CNPJ ≠ Tax ID).
               if (key === "tipo" && value !== prev.values.tipo && "documento" in prev.values) values.documento = "";
               // Máscara enquanto digita (estrangeiro digita o Tax ID livre).
               if (key === "documento" && typeof value === "string" && prev.values.tipo !== "Estrangeiro") values.documento = maskCpfCnpj(value);
               if (key === "cep" && typeof value === "string" && prev.values.tipo !== "Estrangeiro") values.cep = maskCep(value);
-              return { ...prev, values, errors: { ...prev.errors, [key]: "" } };
+              return { ...prev, values, errors: { ...prev.errors, [key]: "", ...(key === "pais" ? { tipo: "", estado: "" } : {}) } };
             });
             if (key === "cep" && typeof value === "string" && value.replace(/\D/g, "").length === 8 && drawer.values.tipo !== "Estrangeiro") fillFromCep(value);
           }}

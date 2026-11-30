@@ -78,7 +78,13 @@ export function EntityForm({ sections, values, errors, mode, onChange }: EntityF
       {sections.map((section) => (
         <FormSection key={section.title} title={section.title}>
           <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-4">
-            {section.fields.map((field) => {
+            {section.fields.map((sectionField) => {
+              let field = sectionField;
+              // Parceiro estrangeiro: Estado vira texto livre e opcional (província,
+              // região...) e CEP vira código postal — a lista de UFs é só do Brasil.
+              const foreign = values.tipo === "Estrangeiro" || (typeof values.pais === "string" && values.pais !== "" && values.pais !== "BR");
+              if (foreign && field.key === "estado") field = { ...field, type: "text", label: "Estado / Província", required: false, options: undefined, helpText: undefined };
+              if (foreign && field.key === "cep") field = { ...field, label: "Código postal", placeholder: undefined, helpText: undefined };
               const readOnly = readOnlyAll || (mode === "edit" && !!field.disabledOnEdit);
               const options = field.optionsSource ? resolveOptionsSource(field.optionsSource) : undefined;
               if (field.type === "checkbox") {

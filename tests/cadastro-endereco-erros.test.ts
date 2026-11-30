@@ -38,3 +38,15 @@ describe("UF obrigatória com endereço", () => {
     assert.equal(PAISES_LABELS.US, "US — Estados Unidos");
   });
 });
+
+describe("Fornecedor estrangeiro sem UF", () => {
+  test("estrangeiro da China com endereço e sem Estado é aceito", () => {
+    const e = validateFornecedor({ tipo: "Estrangeiro", razaoSocial: "Shenzhen Parts Co.", documento: "91440300MA5F", pais: "CN", cidade: "Shenzhen", endereco: "Nanshan District", estado: "" }, []);
+    assert.equal(e.estado, undefined);
+    assert.deepEqual(Object.values(e).filter(Boolean), []);
+  });
+  test("país fora do Brasil não exige UF nem com tipo ainda não ajustado", () => {
+    const e = validateFornecedor({ tipo: "Pessoa Jurídica", razaoSocial: "X", documento: "123", pais: "CN", cidade: "Xangai" }, []);
+    assert.equal(e.estado, undefined);
+  });
+});

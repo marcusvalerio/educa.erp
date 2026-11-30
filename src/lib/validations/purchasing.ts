@@ -60,6 +60,7 @@ const purchaseQuoteResponseItemSchema = z.object({
 export const addQuoteSupplierResponseSchema = z.object({
   paymentTerms: z.string().trim().optional(),
   freightCost: nonNegativeNumber,
+  discount: nonNegativeNumber,
   deliveryDays: z.coerce.number().int().min(0).optional(),
   validUntil: optionalDateString,
   items: z.array(purchaseQuoteResponseItemSchema).optional().default([]),

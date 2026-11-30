@@ -321,6 +321,9 @@ export async function addQuoteSupplierResponse(request: NextRequest, context: { 
         discount: item.discount ?? 0,
         notes: item.notes ?? null,
       })),
+      // p_discount (0139) só vai quando há desconto: sem ele a chamada
+      // continua valendo num banco em que a 0139 ainda não foi aplicada.
+      ...(body.discount ? { p_discount: body.discount } : {}),
     });
     if (error) throw rpcError(error);
     return NextResponse.json({ success: true, data });

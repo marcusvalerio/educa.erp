@@ -158,8 +158,9 @@ export function QuoteSuppliers({ quoteId, status, onChanged }: { quoteId: string
     const own = (s.items as Row[] | undefined) ?? [];
     if (own.length) {
       return {
-        items: own.map((i, n) => ({ id: 100000 + n, ref: String(i.product_id ?? ""), quantity: String(num(i.quantity)), unitPrice: String(num(i.unit_price)) })),
+        items: own.map((i, n) => ({ id: 100000 + n, ref: String(i.product_id ?? ""), quantity: String(num(i.quantity)), unitPrice: String(num(i.unit_price)), discount: num(i.discount) ? String(num(i.discount)) : "" })),
         freightCost: s.freight_cost != null ? String(num(s.freight_cost)) : "",
+        discount: num(s.discount) ? String(num(s.discount)) : "",
         deliveryDays: s.delivery_days != null ? String(s.delivery_days) : "",
         paymentTerms: String(s.payment_terms ?? ""),
         validUntil: String(s.valid_until ?? "").slice(0, 10),
@@ -168,7 +169,7 @@ export function QuoteSuppliers({ quoteId, status, onChanged }: { quoteId: string
     const base = requestItems.length
       ? requestItems.filter((i) => i.product_id).map((i) => ({ ref: String(i.product_id), quantity: num(i.quantity_approved ?? i.quantity_requested) }))
       : ((rows.find((r) => ((r.items as Row[] | undefined) ?? []).length)?.items as Row[] | undefined) ?? []).filter((i) => i.product_id).map((i) => ({ ref: String(i.product_id), quantity: num(i.quantity) }));
-    return { items: base.map((i, n) => ({ id: 100000 + n, ref: i.ref, quantity: String(i.quantity || 1), unitPrice: "" })) };
+    return { items: base.map((i, n) => ({ id: 100000 + n, ref: i.ref, quantity: String(i.quantity || 1), unitPrice: "", discount: "" })) };
   };
 
   // Quadro comparativo: item × fornecedor que respondeu, menor preço destacado.
@@ -187,7 +188,7 @@ export function QuoteSuppliers({ quoteId, status, onChanged }: { quoteId: string
     return "Item";
   };
 
-  const totalOf = (s: Row) => ((s.items as Row[] | undefined) ?? []).reduce((a, i) => a + num(i.quantity) * num(i.unit_price) - num(i.discount), 0) + num(s.freight_cost);
+  const totalOf = (s: Row) => ((s.items as Row[] | undefined) ?? []).reduce((a, i) => a + num(i.quantity) * num(i.unit_price) - num(i.discount), 0) + num(s.freight_cost) - num(s.discount);
   const totals = responded.map(totalOf);
   const minTotal = totals.length > 1 ? Math.min(...totals) : null;
   const sibling = quote?.sibling_order as { code: string; quote_code: string } | null | undefined;
@@ -299,17 +300,26 @@ export function QuoteSuppliers({ quoteId, status, onChanged }: { quoteId: string
           description="Preços e condições que o fornecedor mandou."
           submitLabel="Salvar resposta"
           fields={[
-            { key: "items", label: "Itens cotados", type: "items", required: true, source: SOURCES.products, columns: [{ key: "quantity", label: "Quantidade", default: "1" }, { key: "unitPrice", label: "Preço unit.", money: true }] },
+            { key: "items", label: "Itens cotados", type: "items", required: true, source: SOURCES.products, columns: [{ key: "quantity", label: "Quantidade", default: "1" }, { key: "unitPrice", label: "Preço unit.", money: true }, { key: "discount", label: "Desconto (R$)", money: true }] },
             { key: "freightCost", label: "Frete (R$)", type: "money" },
+            { key: "discount", label: "Desconto no total (R$)", type: "money" },
             { key: "deliveryDays", label: "Prazo de entrega (dias)", type: "number" },
             { key: "paymentTerms", label: "Condição de pagamento", type: "text" },
             { key: "validUntil", label: "Proposta válida até", type: "date" },
           ]}
           path={`/api/purchase-quotes/${quoteId}/suppliers/${String(responding.id)}/respond`}
-          validate={(v) => (filledItems(v, "items").every((i) => num(i.quantity) > 0 && String(i.unitPrice ?? "") !== "") ? null : "Informe quantidade e preço de cada item.")}
+          validate={(v) => {
+            const items = filledItems(v, "items");
+            if (!items.every((i) => num(i.quantity) > 0 && String(i.unitPrice ?? "") !== "")) return "Informe quantidade e preço de cada item.";
+            if (items.some((i) => num(i.discount) < 0 || num(i.discount) > num(i.quantity) * num(i.unitPrice))) return "O desconto de um item não pode ser negativo nem maior que o valor do item.";
+            const subtotal = items.reduce((a, i) => a + num(i.quantity) * num(i.unitPrice) - num(i.discount), 0) + num(v.freightCost);
+            if (num(v.discount) < 0 || num(v.discount) > subtotal) return "O desconto no total não pode ser negativo nem maior que o valor da proposta.";
+            return null;
+          }}
           toBody={(v) => ({
-            items: filledItems(v, "items").map((i) => ({ productId: i.ref, description: products.get(String(i.ref)) ?? "Item", quantity: num(i.quantity), unitPrice: num(i.unitPrice) })),
+            items: filledItems(v, "items").map((i) => ({ productId: i.ref, description: products.get(String(i.ref)) ?? "Item", quantity: num(i.quantity), unitPrice: num(i.unitPrice), discount: num(i.discount) })),
             freightCost: num(v.freightCost),
+            discount: num(v.discount),
             deliveryDays: opt(v.deliveryDays) ? Math.round(num(v.deliveryDays)) : undefined,
             paymentTerms: opt(v.paymentTerms),
             validUntil: opt(v.validUntil),

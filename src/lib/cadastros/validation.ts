@@ -71,7 +71,7 @@ function validaPais(data: ParteDoc, errors: FieldErrors) {
 type ParteEndereco = ParteDoc & { cep?: string; cidade?: string; endereco?: string; estado?: string };
 
 function validaUf(data: ParteEndereco, errors: FieldErrors) {
-  if (data.tipo === "Estrangeiro") return;
+  if (data.tipo === "Estrangeiro" || (data.pais && data.pais !== "BR")) return;
   const temEndereco = [data.cep, data.cidade, data.endereco].some((v) => (v ?? "").trim() !== "");
   if (temEndereco && !(data.estado ?? "").trim()) errors.estado = "Informe o Estado (UF) do endereço.";
 }

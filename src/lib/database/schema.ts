@@ -590,6 +590,7 @@ export type PurchaseQuoteSupplierRow = {
   status: PurchaseQuoteSupplierStatus;
   payment_terms: string | null;
   freight_cost: number | null;
+  discount?: number;
   delivery_days: number | null;
   valid_until: string | null;
   notes: string | null;

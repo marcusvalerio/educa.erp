@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/context";
 import { ApiError, forbiddenError, notFoundError, unauthorizedError, validationError, translatePostgresError } from "@/lib/database/errors";
 import { jsonError } from "./response";
+import { isStudyGroupStudent, writeAuditLog } from "@/lib/database/table";
 import {
   fiscalEstablishmentSchema,
   fiscalNcmSchema,
@@ -224,6 +225,40 @@ export async function updateFiscalNcm(request: NextRequest, context: RouteContex
     if (error) throw translatePostgresError(error);
     if (!data) throw notFoundError("NCM");
     return NextResponse.json({ success: true, data });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+// DELETE /api/fiscal-ncms/:id — exclui um NCM que não está em uso. Em uso
+// (regra fiscal, perfil fiscal de produto ou item de nota) não se exclui:
+// a nota emitida perderia a classificação. Nesse caso, inativar. Nos grupos
+// da turma, aluno só exclui NCM já inativo (mesma regra dos cadastros, 0112).
+export async function deleteFiscalNcm(_request: NextRequest, context: RouteContext) {
+  try {
+    const ctx = await getAuthContext();
+    if (!ctx) throw unauthorizedError();
+    if (!(await hasPermission(ctx.companyId, "fiscal_ncms.delete"))) throw forbiddenError("fiscal_ncms.delete");
+    const companyId = ctx.companyId;
+    const { id } = await context.params;
+    const admin = createAdminClient();
+    const { data: ncm, error } = await admin.from("fiscal_ncms").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) throw translatePostgresError(error);
+    if (!ncm) throw notFoundError("NCM");
+
+    if (ncm.status === "active" && (await isStudyGroupStudent(companyId, ctx.appUserId))) {
+      throw validationError("Inative o NCM antes de excluir. Nos grupos da turma só se exclui o que já está inativo.");
+    }
+    for (const [table, label] of [["tax_rules", "regras fiscais"], ["product_fiscal_profiles", "perfis fiscais de produto"], ["fiscal_document_items", "notas fiscais"]] as const) {
+      const { count, error: depError } = await admin.from(table).select("id", { count: "exact", head: true }).eq("company_id", companyId).eq("ncm_id", id);
+      if (depError) throw translatePostgresError(depError);
+      if ((count ?? 0) > 0) throw validationError(`Este NCM está em uso em ${label}. Utilize a inativação.`);
+    }
+
+    const { error: delError } = await admin.from("fiscal_ncms").delete().eq("company_id", companyId).eq("id", id);
+    if (delError) throw translatePostgresError(delError);
+    await writeAuditLog(companyId, { userId: ctx.appUserId, actorLabel: ctx.actorLabel }, { entity: "NCM", entity_id: id, action: "DELETE", old_data: ncm, new_data: null });
+    return NextResponse.json({ success: true, data: null });
   } catch (error) {
     return jsonError(error);
   }

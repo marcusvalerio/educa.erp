@@ -44,7 +44,8 @@ export type DetailConfig<T> = {
   sections?: DetailSection<T>[];
   /** Conteúdo extra (itens, relacionamentos...) carregado pela própria tela. */
   render?: (row: T) => ReactNode;
-  actions?: (row: T) => ReactNode;
+  /** close fecha o detalhe (ex.: depois de excluir o registro). */
+  actions?: (row: T, close: () => void) => ReactNode;
   /** Rota dedicada do registro (quando existir). */
   href?: (row: T) => string;
   history?: boolean;
@@ -433,7 +434,7 @@ function ResourceListInner<T>({
           footer={
             current && (detail.actions || detail.href) ? (
               <>
-                {detail.actions?.(current)}
+                {detail.actions?.(current, () => setViewing(null))}
                 {detail.href && (
                   <Button asChild variant="secondary">
                     <Link href={detail.href(current)}>

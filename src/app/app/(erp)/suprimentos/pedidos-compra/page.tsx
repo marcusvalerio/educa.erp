@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, CheckCircle2, FileText, Lock, PackagePlus, Send, Truck } from "lucide-react";
+import { Ban, CheckCircle2, FileText, Lock, PackagePlus, Percent, Send, Truck } from "lucide-react";
 import { ResourceListPage } from "@/components/resource/ResourceListPage";
 import { codeCol, dateCol, moneyCol, statusCol, refCol, statusFilter, overdueView, isRowOverdue, statusViews, combineViews } from "@/components/data-table/columns";
 import { InfoGrid, MiniTable } from "@/components/resource/DetailLayout";
@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/ui/Dialog";
 import { toast } from "@/components/ui/Toast";
 import { useSession } from "@/components/shell/SessionProvider";
 import { ReceiveOrderDialog } from "@/components/forms/ReceiveOrderDialog";
+import { FormDialog, num } from "@/components/forms/FormDialog";
 import { useCached, invalidateCache } from "@/lib/dashboard/client";
 import { apiSend } from "@/lib/api-client";
 import { useIdNameLookup } from "@/lib/useIdNameLookup";
@@ -89,6 +90,7 @@ export default function PedidosCompraPage() {
   const [pending, setPending] = useState<{ action: ActionId; row: PurchaseOrderRow } | null>(null);
   const [busy, setBusy] = useState(false);
   const [receiving, setReceiving] = useState<string | null>(null);
+  const [discounting, setDiscounting] = useState<PurchaseOrderRow | null>(null);
 
   function reload() {
     invalidateCache("/api/purchase-orders");
@@ -146,10 +148,18 @@ export default function PedidosCompraPage() {
           render: (row) => <OrderItems key={`${row.id}-${refresh}`} id={row.id} />,
           actions: (row) => {
             const list = available(row);
-            const canReceive = ["sent", "partially_received"].includes(dbStatusCode("purchase_orders", String(row.status ?? "")).toLowerCase()) && can("purchase_receipts.create");
-            if (list.length === 0 && !canReceive) return null;
+            const status = dbStatusCode("purchase_orders", String(row.status ?? "")).toLowerCase();
+            const canReceive = ["sent", "partially_received"].includes(status) && can("purchase_receipts.create");
+            // Desconto só antes da aprovação (rascunho ou aguardando aprovação).
+            const canDiscount = ["draft", "pending_approval"].includes(status) && can("purchase_orders.update");
+            if (list.length === 0 && !canReceive && !canDiscount) return null;
             return (
               <div className="flex flex-wrap gap-2">
+                {canDiscount && (
+                  <Button size="sm" variant="secondary" onClick={() => setDiscounting(row)}>
+                    <Percent size={14} aria-hidden /> Desconto
+                  </Button>
+                )}
                 {canReceive && (
                   <Button size="sm" onClick={() => setReceiving(row.id)}>
                     <PackagePlus size={14} aria-hidden /> Receber mercadoria
@@ -170,6 +180,25 @@ export default function PedidosCompraPage() {
         }}
         emptyDescription="O pedido nasce em Suprimentos › Solicitação de compra (Gerar pedido de compra) ou em Cotações, depois de escolher o fornecedor vencedor."
       />
+      {discounting && (
+        <FormDialog
+          open
+          size="sm"
+          onOpenChange={(o) => !o && setDiscounting(null)}
+          title={`Desconto do pedido ${discounting.code}`}
+          description="Desconto sobre o total do pedido, além do desconto de cada item. Pode ser alterado enquanto o pedido está em rascunho ou aguardando aprovação."
+          submitLabel="Salvar desconto"
+          initial={{ discount: Number(discounting.discount ?? 0) ? String(Number(discounting.discount)) : "" }}
+          fields={[{ key: "discount", label: "Desconto (R$)", type: "money", help: "Deixe em branco ou 0 para tirar o desconto." }]}
+          path={`/api/purchase-orders/${discounting.id}/discount`}
+          toBody={(v) => ({ discount: num(v.discount) })}
+          onCreated={() => {
+            toast.success("Desconto do pedido atualizado.");
+            setDiscounting(null);
+            reload();
+          }}
+        />
+      )}
       <ReceiveOrderDialog
         key={receiving ?? "none"}
         open={receiving !== null}

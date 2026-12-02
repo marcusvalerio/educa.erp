@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/context";
 import { ApiError, forbiddenError, notFoundError, unauthorizedError, validationError, translatePostgresError } from "@/lib/database/errors";
 import { jsonError } from "./response";
+import { writeAuditLog } from "@/lib/database/table";
 import {
   createPurchaseRequestSchema,
   approvePurchaseRequestSchema,
@@ -665,6 +666,45 @@ export async function registerPurchaseOrderEntryInvoices(_request: NextRequest, 
     const { data, error } = await supabase.rpc("fn_register_purchase_order_entry_invoices", { p_order_id: id });
     if (error) throw rpcError(error);
     return NextResponse.json({ success: true, data: { invoices: data } });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+// POST /api/purchase-orders/:id/discount — desconto sobre o total do pedido
+// (purchase_orders.discount), só antes da aprovação: rascunho ou aguardando
+// aprovação. Depois de aprovado, mudar o valor contornaria a aprovação. O
+// total é recalculado pelo gatilho da 0016 (itens + frete − desconto).
+export async function setPurchaseOrderDiscount(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await getAuthContext();
+    if (!ctx) throw unauthorizedError();
+    if (!(await hasPermission(ctx.companyId, "purchase_orders.update"))) throw forbiddenError("purchase_orders.update");
+    const companyId = ctx.companyId;
+    const { id } = await context.params;
+    const body = (await request.json().catch(() => null)) as { discount?: unknown } | null;
+    const discount = Number(body?.discount ?? NaN);
+    if (!Number.isFinite(discount) || discount < 0) throw validationError("Informe um desconto válido (zero ou mais).");
+
+    const admin = createAdminClient();
+    const { data: order, error: orderError } = await admin.from("purchase_orders").select("id, code, status, freight_cost, discount").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (orderError) throw translatePostgresError(orderError);
+    if (!order) throw notFoundError("Pedido de compra");
+    if (!["draft", "pending_approval"].includes(String(order.status))) {
+      throw validationError("O desconto só pode ser alterado com o pedido em rascunho ou aguardando aprovação.");
+    }
+    const { data: items, error: itemsError } = await admin.from("purchase_order_items").select("line_total").eq("company_id", companyId).eq("order_id", id);
+    if (itemsError) throw translatePostgresError(itemsError);
+    const gross = (items ?? []).reduce((a, i) => a + Number(i.line_total ?? 0), 0) + Number(order.freight_cost ?? 0);
+    if (discount > gross + 0.000001) throw validationError("O desconto não pode ser maior que o valor do pedido (itens + frete).");
+
+    const { data, error } = await admin.from("purchase_orders").update({ discount }).eq("company_id", companyId).eq("id", id).select("*").maybeSingle();
+    if (error) throw translatePostgresError(error);
+    await writeAuditLog(companyId, { userId: ctx.appUserId, actorLabel: ctx.actorLabel }, {
+      entity: "Pedido de compra", entity_id: id, action: "UPDATE",
+      old_data: { discount: Number(order.discount ?? 0) }, new_data: { discount },
+    });
+    return NextResponse.json({ success: true, data });
   } catch (error) {
     return jsonError(error);
   }

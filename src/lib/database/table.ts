@@ -62,7 +62,7 @@ function statusToDb(status: StatusCadastro): "active" | "inactive" {
   return status === "Ativo" ? "active" : "inactive";
 }
 
-async function writeAuditLog(
+export async function writeAuditLog(
   companyId: string,
   actor: ActorContext,
   entry: Omit<AuditLogRow, "id" | "created_at" | "company_id" | "user_id" | "actor_label">
@@ -85,7 +85,7 @@ async function writeAuditLog(
 // resolvido em src/lib/auth/context.ts — nunca de uma constante fixa nem
 // de um valor enviado pelo cliente. Isso é o que torna o isolamento por
 // empresa real também na camada de aplicação (além do RLS no banco).
-async function isStudyGroupStudent(companyId: string, userId: string | null): Promise<boolean> {
+export async function isStudyGroupStudent(companyId: string, userId: string | null): Promise<boolean> {
   const admin = createAdminClient();
   const { data: company } = await admin.from("companies").select("parent_company_id").eq("id", companyId).maybeSingle();
   if (!company?.parent_company_id) return false;

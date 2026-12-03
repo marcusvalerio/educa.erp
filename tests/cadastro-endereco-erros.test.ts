@@ -50,3 +50,17 @@ describe("Fornecedor estrangeiro sem UF", () => {
     assert.equal(e.estado, undefined);
   });
 });
+
+describe("Mensagem de regra de negócio do banco chega ao usuário", () => {
+  test("P0001 repassa a mensagem escrita pela função", async () => {
+    const { translatePostgresError } = await import("@/lib/database/errors");
+    const e = translatePostgresError({ code: "P0001", message: "Produto X sem NCM: informe o NCM no cadastro do produto (8 dígitos) ou no perfil fiscal." });
+    assert.equal(e.status, 422);
+    assert.match(e.message, /sem NCM/);
+  });
+  test("erro técnico continua genérico", async () => {
+    const { translatePostgresError } = await import("@/lib/database/errors");
+    const e = translatePostgresError({ code: "42P01", message: 'relation "x" does not exist' });
+    assert.equal(e.message, "Não foi possível concluir a operação. Tente novamente.");
+  });
+});

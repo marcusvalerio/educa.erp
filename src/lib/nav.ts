@@ -201,6 +201,7 @@ export const ERP_NAV: NavSection[] = [
     description: "Documentos fiscais, classificação e regras tributárias.",
     items: [
       { label: "Notas fiscais", href: "/app/fiscal/notas-fiscais", permission: "fiscal_documents.view" },
+      { label: "Notas de entrada", href: "/app/fiscal/notas-entrada", permission: "fiscal_documents.view", keywords: ["nf de entrada", "compra", "recebimento", "fornecedor"] },
       { label: "NF-e", href: "/app/fiscal/nfe", permission: "fiscal_documents.view" },
       { label: "NCM", href: "/app/fiscal/ncm", permission: "fiscal_ncms.view" },
       { label: "CFOP", href: "/app/fiscal/cfop", permission: "fiscal_cfops.view" },

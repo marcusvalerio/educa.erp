@@ -1014,12 +1014,112 @@ export async function createFiscalDocumentFromSalesOrder(request: NextRequest, c
   }
 }
 
+// GET /api/entry-invoices — central de NF de entrada: recebimentos
+// confirmados com a NF de entrada (se já lançada), o valor recebido e o
+// que falta configurar no Fiscal para gerar a nota.
+export async function listEntryInvoiceQueue() {
+  try {
+    const { companyId } = await requireAccess("fiscal_documents.view");
+    const admin = createAdminClient();
+    const [receipts] = await Promise.all([
+      admin.from("purchase_receipts").select("id, code, purchase_order_id, supplier_id, received_at, document_number, document_series, access_key, document_value")
+        .eq("company_id", companyId).eq("status", "confirmed").order("received_at", { ascending: false }),
+    ]);
+    if (receipts.error) throw translatePostgresError(receipts.error);
+    const rows = (receipts.data ?? []) as Array<Record<string, unknown>>;
+    const ids = rows.map((r) => String(r.id));
+    const orderIds = [...new Set(rows.map((r) => String(r.purchase_order_id ?? "")).filter(Boolean))];
+
+    const [docs, items, orders] = ids.length
+      ? await Promise.all([
+          admin.from("fiscal_documents").select("id, code, number, series, status, total_amount, source_id, created_at")
+            .eq("company_id", companyId).eq("source_type", "purchase_receipt").in("source_id", ids).neq("status", "CANCELLED"),
+          admin.from("purchase_receipt_items").select("receipt_id, accepted_quantity, purchase_order_item_id").eq("company_id", companyId).in("receipt_id", ids),
+          admin.from("purchase_orders").select("id, code").eq("company_id", companyId).in("id", orderIds),
+        ])
+      : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+    for (const r of [docs, items, orders]) if (r.error) throw translatePostgresError(r.error);
+
+    const poItemIds = [...new Set(((items.data ?? []) as Array<{ purchase_order_item_id: string }>).map((i) => i.purchase_order_item_id))];
+    const poItems = poItemIds.length
+      ? await admin.from("purchase_order_items").select("id, unit_price, discount, ordered_quantity").eq("company_id", companyId).in("id", poItemIds)
+      : { data: [], error: null };
+    if (poItems.error) throw translatePostgresError(poItems.error);
+    const net = new Map(((poItems.data ?? []) as Array<{ id: string; unit_price: number; discount: number; ordered_quantity: number }>)
+      .map((i) => [i.id, Number(i.unit_price) - (Number(i.ordered_quantity) ? Number(i.discount ?? 0) / Number(i.ordered_quantity) : 0)]));
+    const amount = new Map<string, number>();
+    for (const i of (items.data ?? []) as Array<{ receipt_id: string; accepted_quantity: number; purchase_order_item_id: string }>) {
+      amount.set(i.receipt_id, (amount.get(i.receipt_id) ?? 0) + Number(i.accepted_quantity ?? 0) * (net.get(i.purchase_order_item_id) ?? 0));
+    }
+    const docBy = new Map<string, Record<string, unknown>>();
+    for (const d of (docs.data ?? []) as Array<Record<string, unknown>>) {
+      const prev = docBy.get(String(d.source_id));
+      if (!prev || String(d.created_at) > String(prev.created_at)) docBy.set(String(d.source_id), d);
+    }
+    const orderCode = new Map(((orders.data ?? []) as Array<{ id: string; code: string }>).map((o) => [o.id, o.code]));
+
+    const data = rows.map((r) => {
+      const doc = docBy.get(String(r.id));
+      return {
+        ...r,
+        order_code: orderCode.get(String(r.purchase_order_id)) ?? null,
+        amount: Math.round((amount.get(String(r.id)) ?? 0) * 100) / 100,
+        situation: doc ? "Lançada" : "A lançar",
+        fiscal_document_id: doc?.id ?? null,
+        fiscal_document_label: doc ? String(doc.number ?? doc.code ?? "") : null,
+        fiscal_document_status: doc?.status ?? null,
+      };
+    });
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+// GET /api/entry-invoices/readiness — o que falta no Fiscal para gerar a NF
+// de entrada (estabelecimento ativo e natureza de operação de entrada).
+export async function entryInvoiceReadiness() {
+  try {
+    const { companyId } = await requireAccess("fiscal_documents.view");
+    const admin = createAdminClient();
+    const [establishments, natures] = await Promise.all([
+      admin.from("fiscal_establishments").select("id", { count: "exact", head: true }).eq("company_id", companyId).eq("status", "active"),
+      admin.from("fiscal_operation_natures").select("id", { count: "exact", head: true }).eq("company_id", companyId).eq("direction", "ENTRADA").eq("status", "active"),
+    ]);
+    if (establishments.error) throw translatePostgresError(establishments.error);
+    if (natures.error) throw translatePostgresError(natures.error);
+    return NextResponse.json({ success: true, data: { hasEstablishment: (establishments.count ?? 0) > 0, hasEntryNature: (natures.count ?? 0) > 0 } });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
 // POST /api/purchase-receipts/:id/entry-invoice — NF de entrada do recebimento
 // (estabelecimento e natureza de entrada padrão da empresa; 0116).
-export async function registerPurchaseEntryInvoice(_request: NextRequest, context: RouteContext) {
+// Corpo opcional: número, série e chave da nota do fornecedor, gravados no
+// recebimento antes de gerar (a NF de entrada leva esses dados nas observações).
+export async function registerPurchaseEntryInvoice(request: NextRequest, context: RouteContext) {
   try {
-    await requireAccess("fiscal_documents.create");
+    const { companyId } = await requireAccess("fiscal_documents.create");
     const { id } = await context.params;
+    const body = (await request.json().catch(() => null)) as { documentNumber?: unknown; documentSeries?: unknown; accessKey?: unknown } | null;
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : undefined);
+    const changes: Record<string, string | null> = {};
+    const number = text(body?.documentNumber);
+    const series = text(body?.documentSeries);
+    const key = text(body?.accessKey)?.replace(/\s/g, "");
+    if (number !== undefined) changes.document_number = number || null;
+    if (series !== undefined) changes.document_series = series || null;
+    if (key !== undefined) {
+      if (key && !/^\d{44}$/.test(key)) throw validationError("A chave de acesso tem 44 dígitos.");
+      changes.access_key = key || null;
+    }
+    if (Object.keys(changes).length > 0) {
+      const { data: receipt, error: upError } = await createAdminClient().from("purchase_receipts").update(changes)
+        .eq("company_id", companyId).eq("id", id).select("id").maybeSingle();
+      if (upError) throw translatePostgresError(upError);
+      if (!receipt) throw notFoundError("Recebimento");
+    }
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("fn_register_purchase_entry_invoice", { p_receipt_id: id });
     if (error) throw rpcError(error);

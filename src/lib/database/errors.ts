@@ -140,5 +140,13 @@ export function translatePostgresError(error: { code?: string; message?: string;
     );
   }
 
+  // Regra de negócio das funções do banco (raise exception ... errcode
+  // 'P0001'/'P0002'): a mensagem é escrita para o usuário, em português
+  // (ex.: "Produto X sem NCM: informe o NCM no cadastro do produto").
+  // Trocá-la pela genérica deixava a pessoa sem saber o que corrigir.
+  if ((error.code === "P0001" || error.code === "P0002") && error.message?.trim()) {
+    return new ApiError(error.code === "P0002" ? "NOT_FOUND" : "BUSINESS_RULE", error.message.trim(), error.code === "P0002" ? 404 : 422);
+  }
+
   return new ApiError("DATABASE_ERROR", "Não foi possível concluir a operação. Tente novamente.", 500);
 }

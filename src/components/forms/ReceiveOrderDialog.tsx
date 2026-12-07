@@ -33,6 +33,8 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
   const [order, setOrder] = useState<Order | null>(null);
   const [qty, setQty] = useState<Record<string, string>>({});
   const [locationId, setLocationId] = useState("");
+  // Local por item (armazenagem diferente para cada produto); vazio = usa o local padrão.
+  const [itemLoc, setItemLoc] = useState<Record<string, string>>({});
   const [documentNumber, setDocumentNumber] = useState("");
   const [notes, setNotes] = useState("");
   const [confirmNow, setConfirmNow] = useState(true);
@@ -63,6 +65,7 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
       .then((o) => {
         if (cancelled) return;
         setOrder(o);
+        setItemLoc({});
         setQty(Object.fromEntries((o.items ?? []).map((i) => [i.id, String(Math.max(0, num(i.ordered_quantity) - num(i.received_quantity) - num(i.cancelled_quantity)))])));
       })
       .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : "Não foi possível abrir o pedido."));
@@ -89,9 +92,10 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
   async function submit() {
     const order = current;
     if (!order) return setError("Selecione o pedido de compra.");
-    if (!locationId) return setError("Selecione o local de destino.");
     const items = (order.items ?? []).filter((i) => num(qty[i.id]) > 0);
     if (items.length === 0) return setError("Informe a quantidade recebida de ao menos um item.");
+    const noLoc = items.find((i) => !(itemLoc[i.id] || locationId));
+    if (noLoc) return setError(`Selecione o local de armazenagem de ${itemName(noLoc)} (ou um local padrão).`);
     setBusy(true);
     setError(null);
     try {
@@ -104,7 +108,7 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
           productId: i.product_id ?? undefined,
           quantityReceived: num(qty[i.id]),
           unit: i.unit ?? undefined,
-          destinationLocationId: locationId,
+          destinationLocationId: itemLoc[i.id] || locationId,
         })),
       });
       if (confirmNow && canConfirm && receipt?.id) await apiSend(`/api/purchase-receipts/${receipt.id}/confirm`, "POST", {});
@@ -113,6 +117,7 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
       setOrder(null);
       setDocumentNumber("");
       setNotes("");
+      setItemLoc({});
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível registrar o recebimento.");
@@ -180,6 +185,18 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
                       {i.unit ? ` ${i.unit}` : ""}
                     </p>
                   </div>
+                  <div className="w-full sm:w-64">
+                    <FormField label="Local de armazenagem">
+                      <Combobox
+                        value={itemLoc[i.id] || locationId}
+                        onValueChange={(v) => setItemLoc((m) => ({ ...m, [i.id]: v }))}
+                        options={locations}
+                        placeholder={locationId ? "Local padrão" : "Selecione o local"}
+                        searchPlaceholder="Buscar local..."
+                        emptyText="Nenhum local ativo."
+                      />
+                    </FormField>
+                  </div>
                   <div className="w-28">
                     <FormField label="Recebendo">
                       <Input type="number" inputMode="decimal" min={0} max={pending} step="any" aria-invalid={num(qty[i.id]) > pending || undefined} value={qty[i.id] ?? ""} onChange={(e) => setQty((q) => ({ ...q, [i.id]: e.target.value }))} />
@@ -191,7 +208,7 @@ export function ReceiveOrderDialog({ open, onOpenChange, orderId, onDone }: { op
           </div>
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Local de destino" required>
+          <FormField label="Local padrão" help="Vale para os itens sem local próprio. Para guardar cada produto num endereço, escolha o local em cada item acima.">
             <Combobox value={locationId} onValueChange={setLocationId} options={locations} placeholder="Selecione o local" searchPlaceholder="Buscar local..." emptyText="Nenhum local ativo." />
           </FormField>
           <FormField label="Nº da nota fiscal">

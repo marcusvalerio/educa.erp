@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Plus } from "lucide-react";
+import { useCallback, useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/Dialog";
+import { toast } from "@/components/ui/Toast";
+import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { useSession } from "@/components/shell/SessionProvider";
 import { invalidateCache } from "@/lib/dashboard/client";
-import { NewBomDialog } from "@/components/production/ProductionDialogs";
+import { EditBomDialog, NewBomDialog } from "@/components/production/ProductionDialogs";
 import { WorkflowActions, type WorkflowAction } from "@/components/forms/WorkflowActions";
 import { dbStatusCode } from "@/lib/status";
 import { ResourceListPage } from "@/components/resource/ResourceListPage";
@@ -28,6 +31,29 @@ export default function EstruturasPage() {
     setRefresh((n) => n + 1);
   };
   const products = useIdNameLookup("/api/products");
+  const [editing, setEditing] = useState<{ id: string; productId: string } | null>(null);
+  const [deleting, setDeleting] = useState<{ row: ProductBomRow; close: () => void } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const closeEdit = useCallback(() => setEditing(null), []);
+  const onEditOpenChange = useCallback((o: boolean) => {
+    if (!o) setEditing(null);
+  }, []);
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      await apiSend(`/api/product-boms/${deleting.row.id}`, "DELETE");
+      toast.success("Estrutura excluída.");
+      deleting.close();
+      setDeleting(null);
+      reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível excluir.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
@@ -54,12 +80,40 @@ export default function EstruturasPage() {
       ]}
       filters={[statusFilter<ProductBomRow>("product_boms", "status", { server: true })]}
       detail={{
-        actions: (row) => <WorkflowActions base="/api/product-boms" id={row.id} status={dbStatusCode("product_boms", String(row.status ?? ""))} actions={BOM_ACTIONS} onDone={reload} />,
+        actions: (row, close) => {
+          const st = dbStatusCode("product_boms", String(row.status ?? "")).toLowerCase();
+          return (
+            <div className="flex flex-wrap gap-2">
+              {can("production_boms.update") && ["draft", "active"].includes(st) && (
+                <Button size="sm" variant="secondary" onClick={() => { close(); setEditing({ id: row.id, productId: String(row.product_id ?? "") }); }}>
+                  <Pencil size={14} aria-hidden /> Editar
+                </Button>
+              )}
+              <WorkflowActions base="/api/product-boms" id={row.id} status={st} actions={BOM_ACTIONS} onDone={reload} />
+              {can("production_boms.delete") && (
+                <Button size="sm" variant="danger" onClick={() => setDeleting({ row, close })}>
+                  <Trash2 size={14} aria-hidden /> Excluir
+                </Button>
+              )}
+            </div>
+          );
+        },
         title: (row) => row.code,
         subtitle: (row) => products.get(row.product_id) ?? undefined,
         badges: (row) => <StatusBadge entity="product_boms" status={row.status} />,
       }}
       emptyDescription="Crie a primeira estrutura pelo botão Nova estrutura."
+    />
+    <EditBomDialog bomId={editing?.id ?? null} productId={editing?.productId ?? ""} onOpenChange={onEditOpenChange} onSaved={() => { closeEdit(); reload(); }} />
+    <ConfirmDialog
+      open={!!deleting}
+      title={`Excluir ${deleting?.row.code ?? "estrutura"}?`}
+      description="A estrutura e os componentes são apagados. Estrutura já usada em ordem de produção não pode ser excluída: torne-a obsoleta."
+      confirmLabel="Excluir"
+      tone="danger"
+      loading={busy}
+      onConfirm={confirmDelete}
+      onCancel={() => setDeleting(null)}
     />
     <NewBomDialog open={creating} onOpenChange={setCreating} onCreated={() => { setCreating(false); reload(); }} />
     </>

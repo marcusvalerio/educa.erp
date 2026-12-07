@@ -389,6 +389,48 @@ export async function removeBomItem(_request: NextRequest, context: RouteContext
   }
 }
 
+export async function updateBom(request: NextRequest, context: RouteContext) {
+  try {
+    await requireAccess("production_boms.update");
+    const { id } = await context.params;
+    const body = (await request.json().catch(() => null)) as {
+      referenceQuantity?: number;
+      notes?: string | null;
+      items?: { componentProductId: string; quantity: number; unitId?: string | null; scrapPercentage?: number }[];
+    } | null;
+    if (!body || !Array.isArray(body.items) || body.items.length === 0) throw validationError("Informe ao menos um componente.");
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("fn_replace_bom_items", {
+      p_bom_id: id,
+      p_reference_quantity: Number(body.referenceQuantity) || null,
+      p_notes: body.notes ?? null,
+      p_items: body.items.map((i) => ({
+        component_product_id: i.componentProductId,
+        quantity: Number(i.quantity) || 0,
+        unit_id: i.unitId ?? null,
+        scrap_percentage: Number(i.scrapPercentage) || 0,
+      })),
+    });
+    if (error) throw rpcError(error);
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+export async function deleteBom(_request: NextRequest, context: RouteContext) {
+  try {
+    await requireAccess("production_boms.delete");
+    const { id } = await context.params;
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("fn_delete_bom", { p_bom_id: id });
+    if (error) throw rpcError(error);
+    return NextResponse.json({ success: true, data: null });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
 export async function activateBom(_request: NextRequest, context: RouteContext) {
   try {
     await requireAccess("production_boms.approve");

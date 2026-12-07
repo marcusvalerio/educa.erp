@@ -6,7 +6,7 @@ import { useSession } from "@/components/shell/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { FormDialog, filledItems, num, opt, type FieldDef, type FormValues } from "@/components/forms/FormDialog";
 import { SOURCES } from "@/components/forms/sources";
-import { apiSend } from "@/lib/api-client";
+import { apiGet, apiSend } from "@/lib/api-client";
 import { cachedGet, invalidateCache } from "@/lib/dashboard/client";
 import { lookupPath } from "@/lib/useIdNameLookup";
 
@@ -64,6 +64,71 @@ const BOM_FIELDS: FieldDef[] = [
   },
   { key: "notes", label: "Observações", type: "textarea" },
 ];
+
+const EDIT_BOM_FIELDS: FieldDef[] = BOM_FIELDS.filter((f) => f.key !== "productId");
+
+/** Corrige componentes, quantidade de referência e observações de uma estrutura. */
+export function EditBomDialog({ bomId, productId, onOpenChange, onSaved }: { bomId: string | null; productId: string; onOpenChange: (o: boolean) => void; onSaved: () => void }) {
+  const units = useUnitResolver(!!bomId);
+  const [initial, setInitial] = useState<FormValues | null>(null);
+  useEffect(() => {
+    if (!bomId) return;
+    let cancelled = false;
+    apiGet<Row & { items: Row[] }>(`/api/product-boms/${bomId}`)
+      .then((b) => {
+        if (cancelled) return;
+        setInitial({
+          referenceQuantity: String(b.reference_quantity ?? "1"),
+          notes: String(b.notes ?? ""),
+          items: (b.items ?? []).map((i, idx) => ({ id: idx + 1, ref: String(i.component_product_id), quantity: String(i.quantity ?? ""), scrap: String(i.scrap_percentage ?? "0") })),
+        });
+      })
+      .catch((e: unknown) => {
+        toast.error(e instanceof Error ? e.message : "Não foi possível abrir a estrutura.");
+        onOpenChange(false);
+      });
+    return () => {
+      cancelled = true;
+      setInitial(null);
+    };
+  }, [bomId, onOpenChange]);
+
+  if (!bomId || !initial) return null;
+  return (
+    <FormDialog
+      key={bomId}
+      open
+      onOpenChange={onOpenChange}
+      title="Editar estrutura (BOM)"
+      description="Troque, inclua ou remova componentes. Vale enquanto nenhuma ordem de produção usou a estrutura."
+      submitLabel="Salvar estrutura"
+      fields={EDIT_BOM_FIELDS}
+      path={`/api/product-boms/${bomId}`}
+      method="PATCH"
+      initial={initial}
+      validate={(v) => {
+        const items = filledItems(v, "items");
+        if (items.length === 0) return "Informe ao menos um componente.";
+        for (const i of items) {
+          if (String(i.ref) === productId) return "O produto não pode ser componente da própria estrutura.";
+          if (num(i.quantity) <= 0) return `Informe a quantidade de "${units.nameOf(String(i.ref))}".`;
+          if (!units.unitOf(String(i.ref))) return `Defina a unidade de medida de "${units.nameOf(String(i.ref))}" no cadastro do produto.`;
+        }
+        return null;
+      }}
+      toBody={(v) => ({
+        referenceQuantity: num(v.referenceQuantity) || 1,
+        notes: opt(v.notes) ?? null,
+        items: filledItems(v, "items").map((i) => ({ componentProductId: String(i.ref), quantity: num(i.quantity), unitId: units.unitOf(String(i.ref)), scrapPercentage: num(i.scrap) })),
+      })}
+      invalidate={["/api/product-boms"]}
+      onCreated={() => {
+        toast.success("Estrutura atualizada.");
+        onSaved();
+      }}
+    />
+  );
+}
 
 export function NewBomDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
   const { can } = useSession();

@@ -6,6 +6,7 @@ import { getAuthContext, hasPermission } from "@/lib/auth/context";
 import { forbiddenError, notFoundError, unauthorizedError, validationError, translatePostgresError } from "@/lib/database/errors";
 import { jsonError } from "./response";
 import { updateCompanyProfileSchema } from "@/lib/validations/company";
+import { emitterPatchFromCompany } from "@/lib/fiscal/emitter-sync";
 
 // Fase 19 — Configurações → Empresa: primeira rota a expor leitura/
 // edição do próprio perfil de companies. As permissões companies.read/
@@ -38,7 +39,9 @@ export async function updateCompanyProfile(request: NextRequest) {
     const parsed = updateCompanyProfileSchema.safeParse(body);
     if (!parsed.success) throw validationError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
 
-    const { data, error } = await createAdminClient()
+    const admin = createAdminClient();
+    const { data: before } = await admin.from("companies").select("*").eq("id", ctx.companyId).maybeSingle();
+    const { data, error } = await admin
       .from("companies")
       .update({
         name: parsed.data.name,
@@ -56,6 +59,12 @@ export async function updateCompanyProfile(request: NextRequest) {
       .maybeSingle();
     if (error) throw translatePostgresError(error);
     if (!data) throw notFoundError("Empresa");
+    // O emitente da NF-e acompanha os dados da empresa (só o que mudou agora).
+    const patch = before ? emitterPatchFromCompany(before, data) : {};
+    if (Object.keys(patch).length > 0) {
+      const { error: syncError } = await admin.from("fiscal_establishments").update(patch).eq("company_id", ctx.companyId).eq("status", "active");
+      if (syncError) console.error("[companies/me] emitente da NF-e não sincronizado:", syncError.message);
+    }
     return NextResponse.json({ success: true, data });
   } catch (error) {
     return jsonError(error);

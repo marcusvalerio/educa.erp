@@ -14,6 +14,8 @@ export type FormField = {
   key: string;
   label: string;
   type: FormFieldType;
+  /** Valor em dinheiro: campo com R$, milhar com ponto e centavos com vírgula. */
+  money?: boolean;
   required?: boolean;
   options?: readonly string[];
   /** Rótulo exibido por valor (ex.: "CN — China"); o valor salvo continua o da lista. */

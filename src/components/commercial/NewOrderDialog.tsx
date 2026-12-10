@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormField } from "@/components/ui/FormField";
+import { MoneyInput } from "@/components/ui/MoneyInput";
 import { Input } from "@/components/ui/Input";
 import { Alert } from "@/components/ui/Feedback";
 import { apiSend } from "@/lib/api-client";
@@ -248,10 +249,10 @@ export function NewOrderDialog({ kind, open, onOpenChange, onCreated, initial }:
                   <Input type="number" inputMode="decimal" min={0} step="any" value={l.quantity} onChange={(e) => updateLine(l.key, { quantity: e.target.value })} />
                 </FormField>
                 <FormField label={`Preço unit. (${unitLabel})`}>
-                  <Input type="number" inputMode="decimal" min={0} step="0.01" value={l.unitPrice} onChange={(e) => updateLine(l.key, { unitPrice: e.target.value })} />
+                  <MoneyInput currency={currency} value={l.unitPrice} onValueChange={(v) => updateLine(l.key, { unitPrice: v })} />
                 </FormField>
                 <FormField label={`Desconto (${unitLabel})`}>
-                  <Input type="number" inputMode="decimal" min={0} step="0.01" value={l.discount} onChange={(e) => updateLine(l.key, { discount: e.target.value })} />
+                  <MoneyInput currency={currency} value={l.discount} onValueChange={(v) => updateLine(l.key, { discount: v })} />
                 </FormField>
                 <Button variant="ghost" size="sm" aria-label="Remover item" disabled={lines.length === 1} onClick={() => setLines((prev) => prev.filter((x) => x.key !== l.key))}>
                   <Trash2 size={14} aria-hidden />
@@ -268,10 +269,10 @@ export function NewOrderDialog({ kind, open, onOpenChange, onCreated, initial }:
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FormField label={`Desconto do pedido (${unitLabel})`}>
-            <Input type="number" inputMode="decimal" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+            <MoneyInput currency={currency} value={discount} onValueChange={setDiscount} />
           </FormField>
           <FormField label={`Frete (${unitLabel})`}>
-            <Input type="number" inputMode="decimal" min={0} step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
+            <MoneyInput currency={currency} value={freight} onValueChange={setFreight} />
           </FormField>
           <FormField label={kind === "quote" ? "Válido até" : "Entrega prevista"}>
             <Input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} />

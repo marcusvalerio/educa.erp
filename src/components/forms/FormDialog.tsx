@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/Controls";
 import { Dialog } from "@/components/ui/Dialog";
 import { NcmInput } from "@/components/fiscal/NcmInput";
 import { FormField } from "@/components/ui/FormField";
+import { MoneyInput } from "@/components/ui/MoneyInput";
 import { Input } from "@/components/ui/Input";
 import { Alert } from "@/components/ui/Feedback";
 import { apiSend } from "@/lib/api-client";
@@ -116,7 +117,11 @@ function ItemsField({ field, value, onChange, open }: { field: Extract<FieldDef,
           {field.columns.map((c) => (
             <div key={c.key} className="sm:w-28">
               <FormField label={c.label}>
-                <Input type="number" inputMode="decimal" min={0} step={c.money ? "0.01" : "any"} value={String(l[c.key] ?? "")} onChange={(e) => set(l.id, { [c.key]: e.target.value })} />
+                {c.money ? (
+                  <MoneyInput value={l[c.key] ?? ""} onValueChange={(x) => set(l.id, { [c.key]: x })} />
+                ) : (
+                  <Input type="number" inputMode="decimal" min={0} step="any" value={String(l[c.key] ?? "")} onChange={(e) => set(l.id, { [c.key]: e.target.value })} />
+                )}
               </FormField>
             </div>
           ))}
@@ -253,14 +258,16 @@ export function FormDialog({ open, onOpenChange, title, description, submitLabel
                   <LookupField field={f} value={v as string} onChange={(x) => set(f.key, x)} open={open} />
                 ) : f.type === "select" ? (
                   <Select value={v as string} onValueChange={(x) => set(f.key, x)} options={f.options} placeholder="Selecione" />
+                ) : f.type === "money" ? (
+                  <MoneyInput value={v} onValueChange={(x) => set(f.key, x)} />
                 ) : f.type === "textarea" ? (
                   <Input value={v as string} onChange={(e) => set(f.key, e.target.value)} maxLength={f.maxLength ?? 1000} placeholder={f.placeholder} />
                 ) : (
                   <Input
                     type={f.type === "date" ? "date" : f.type === "text" ? "text" : "number"}
-                    inputMode={f.type === "number" || f.type === "money" ? "decimal" : undefined}
-                    step={f.type === "money" ? "0.01" : f.type === "number" ? "any" : undefined}
-                    min={f.type === "number" || f.type === "money" ? (f.min ?? 0) : undefined}
+                    inputMode={f.type === "number" ? "decimal" : undefined}
+                    step={f.type === "number" ? "any" : undefined}
+                    min={f.type === "number" ? (f.min ?? 0) : undefined}
                     value={v as string}
                     maxLength={f.type === "text" ? (f.maxLength ?? 200) : undefined}
                     placeholder={f.type === "text" ? f.placeholder : undefined}

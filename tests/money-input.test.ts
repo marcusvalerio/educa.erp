@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatMoneyValue, maskMoneyInput, currencySymbol } from "../src/lib/money-input";
+import { formatMoneyValue, maskMoneyInput, currencySymbol, caretAfterSignificant, significantBefore } from "../src/lib/money-input";
 
 test("milhar com ponto e centavos com vírgula enquanto digita", () => {
   assert.deepEqual(maskMoneyInput("2797,9"), { display: "2.797,9", value: "2797.9" });
@@ -24,4 +24,12 @@ test("símbolo da moeda", () => {
   assert.equal(currencySymbol("BRL"), "R$");
   assert.equal(currencySymbol("USD"), "US$");
   assert.equal(currencySymbol("XYZ1"), "XYZ1");
+});
+
+test("cursor acompanha a formatação", () => {
+  // digitou "2797" → vira "2.797"; o cursor continua no fim
+  assert.equal(caretAfterSignificant("2.797", significantBefore("2797", 4)), 5);
+  // cursor depois do "2" em "21.797" (inseriu 1 no meio)
+  assert.equal(caretAfterSignificant("21.797", significantBefore("21797", 2)), 2);
+  assert.equal(caretAfterSignificant("1.234,5", 0), 0);
 });

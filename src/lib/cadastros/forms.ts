@@ -68,9 +68,9 @@ export const produtoForm: FormSection[] = [
   {
     title: "Preços e custos",
     fields: [
-      { key: "precoCusto", label: "Preço de custo", type: "number", step: 0.01, span: 1 },
-      { key: "precoVenda", label: "Preço de venda", type: "number", step: 0.01, span: 1 },
-      { key: "precoMinimo", label: "Preço mínimo", type: "number", step: 0.01, span: 1 },
+      { key: "precoCusto", label: "Preço de custo", type: "number", step: 0.01, money: true, span: 1 },
+      { key: "precoVenda", label: "Preço de venda", type: "number", step: 0.01, money: true, span: 1 },
+      { key: "precoMinimo", label: "Preço mínimo", type: "number", step: 0.01, money: true, span: 1 },
     ],
   },
   {
@@ -135,7 +135,7 @@ export const clienteForm: FormSection[] = [
   {
     title: "Condições comerciais",
     fields: [
-      { key: "limiteCredito", label: "Limite de crédito (R$)", type: "number", step: 0.01, span: 2 },
+      { key: "limiteCredito", label: "Limite de crédito (R$)", type: "number", step: 0.01, money: true, span: 2 },
       { key: "condicaoPagamento", label: "Condição de pagamento", type: "select", options: CONDICOES_PAGAMENTO, span: 2 },
     ],
   },

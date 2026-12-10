@@ -5,6 +5,7 @@ import { Banknote, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormField } from "@/components/ui/FormField";
+import { MoneyInput } from "@/components/ui/MoneyInput";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Controls";
 import { Combobox } from "@/components/ui/Combobox";
@@ -237,7 +238,7 @@ function SettleDialog({ kind, installment, onClose, onDone }: { kind: TitleKind;
           </FormField>
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Valor (R$)" required>
-              <Input type="number" inputMode="decimal" min={0} step="0.01" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
+              <MoneyInput value={form.amount} onValueChange={(v) => setForm((f) => ({ ...f, amount: v }))} />
             </FormField>
             <FormField label="Data">
               <Input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />

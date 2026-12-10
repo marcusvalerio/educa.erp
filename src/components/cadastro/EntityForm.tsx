@@ -5,6 +5,7 @@ import type { FieldErrors } from "@/lib/cadastros/validation";
 import { resolveOptionsSource, type SelectOption } from "@/lib/cadastros/options-source";
 import { cn } from "@/lib/cn";
 import { FormField, FormSection } from "@/components/ui/FormField";
+import { MoneyInput } from "@/components/ui/MoneyInput";
 import { Input, Textarea } from "@/components/ui/Input";
 import { Checkbox, Select } from "@/components/ui/Controls";
 import { Combobox } from "@/components/ui/Combobox";
@@ -52,6 +53,11 @@ function FieldControl({
   }
   if (field.lookup === "ncm") {
     return <NcmInput value={(value as string) ?? ""} readOnly={readOnly} onChange={(v) => onChange(field.key, v)} />;
+  }
+  if (field.money) {
+    return (
+      <MoneyInput value={value} readOnly={readOnly} onValueChange={(v) => onChange(field.key, v === "" ? "" : Number(v))} />
+    );
   }
   if (field.type === "date") {
     return <DatePicker value={(value as string) ?? ""} onChange={(v) => onChange(field.key, v)} disabled={readOnly} />;

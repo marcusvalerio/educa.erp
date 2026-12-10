@@ -36,3 +36,19 @@ export function currencySymbol(code = "BRL"): string {
     return code;
   }
 }
+
+/** Posição do cursor no texto formatado: logo depois do n-ésimo dígito/vírgula (pontos de milhar não contam). */
+export function caretAfterSignificant(display: string, count: number): number {
+  if (count <= 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < display.length; i++) {
+    if (/[\d,]/.test(display[i])) seen++;
+    if (seen === count) return i + 1;
+  }
+  return display.length;
+}
+
+/** Quantos dígitos/vírgulas há antes do cursor no texto digitado. */
+export function significantBefore(raw: string, caret: number): number {
+  return (raw.slice(0, caret).match(/[\d,]/g) ?? []).length;
+}

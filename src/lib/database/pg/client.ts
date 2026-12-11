@@ -47,10 +47,25 @@ async function connect(): Promise<PoolClient> {
   if (!onWorkers) return getPool().connect();
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Defina DATABASE_URL (DATA_BACKEND=postgres).");
-  const c = new Client({ connectionString });
-  c.on("error", () => undefined);
-  await c.connect();
-  return Object.assign(c, { release: () => void c.end().catch(() => undefined) }) as unknown as PoolClient;
+  // DATABASE_URL_ALT: segundo endereço do pooler, tentado se o primeiro não responder.
+  const urls = [connectionString, process.env.DATABASE_URL_ALT].filter((u): u is string => !!u);
+  let c: InstanceType<typeof Client> | null = null;
+  let lastError: unknown;
+  for (const url of urls) {
+    const attempt = new Client({ connectionString: url });
+    attempt.on("error", () => undefined);
+    try {
+      await attempt.connect();
+      c = attempt;
+      break;
+    } catch (error) {
+      lastError = error;
+      console.error("[db] falha ao conectar:", (error as Error)?.message);
+    }
+  }
+  if (!c) throw lastError;
+  const client = c;
+  return Object.assign(client, { release: () => void client.end().catch(() => undefined) }) as unknown as PoolClient;
 }
 
 /** Literal SQL seguro para as claims (valores já validados/serializados). */

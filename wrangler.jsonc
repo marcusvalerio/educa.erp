@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "kv_namespaces": [{ "binding": "ASSETS_KV", "id": "80a35419fb934b518d6b5c423ce38d83" }],
   "workers_dev": true,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "vars": {
     "AUTH_PROVIDER": "supabase",
     "LEGACY_SUPABASE_LOGIN": "1",

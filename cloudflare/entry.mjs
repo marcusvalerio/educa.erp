@@ -19,7 +19,8 @@ async function serve(req, kv) {
   let path;
   try { path = resolve(decodeURIComponent(url.pathname)); } catch { return null; }
   if (!path) return null;
-  const body = await kv.get(path, "arrayBuffer");
+  // cacheTtl: a borda da Cloudflare guarda a leitura, poupando o limite diário do KV.
+  const body = await kv.get(path, { type: "arrayBuffer", cacheTtl: 86400 });
   if (!body) return null;
   const immutable = path.startsWith("/_next/static/");
   return new Response(req.method === "HEAD" ? null : body, {

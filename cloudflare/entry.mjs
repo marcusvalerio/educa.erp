@@ -35,6 +35,13 @@ export default {
     const hit = await serve(req, env.ASSETS_KV);
     if (hit) return hit;
     const assets = { fetch: async (r) => (await serve(new Request(r), env.ASSETS_KV)) ?? new Response("Not found", { status: 404 }) };
-    return next.fetch(req, { ...env, ASSETS: assets }, ctx);
+    const res = await next.fetch(req, { ...env, ASSETS: assets }, ctx);
+    // O rewrite "/" -> /landing/index.html do next.config não chega aos estáticos no OpenNext:
+    // quando o Next responde 404 em "/", serve a landing (o proxy já mandou quem tem sessão para /app).
+    if (res.status === 404 && new URL(req.url).pathname === "/") {
+      const landing = await serve(new Request(new URL("/landing/index.html", req.url), req), env.ASSETS_KV);
+      if (landing) return landing;
+    }
+    return res;
   },
 };

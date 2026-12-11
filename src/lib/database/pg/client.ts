@@ -1,7 +1,7 @@
 // Sem "server-only" de propósito: scripts de servidor (bootstrap) também
 // usam este módulo. No app, só é importado por src/lib/supabase/{server,admin}.ts
 // (ambos server-only); o driver pg nem compila para o navegador.
-import { Pool, type PoolClient } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { QueryBuilder, runRpc, type Catalog, type FnInfo, type QueryExec, type Relationship, type SessionRunner } from "./postgrest-compat";
 
 // Acesso a dados em PostgreSQL direto (DATA_BACKEND=postgres): Neon em
@@ -40,6 +40,19 @@ function getPool(): Pool {
   return pool;
 }
 
+// Na Cloudflare Workers uma conexão aberta num pedido não pode ser usada em outro: lá cada
+// chamada abre a sua conexão e a fecha no release (o pooler da Neon absorve o custo).
+const onWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+async function connect(): Promise<PoolClient> {
+  if (!onWorkers) return getPool().connect();
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("Defina DATABASE_URL (DATA_BACKEND=postgres).");
+  const c = new Client({ connectionString });
+  c.on("error", () => undefined);
+  await c.connect();
+  return Object.assign(c, { release: () => void c.end().catch(() => undefined) }) as unknown as PoolClient;
+}
+
 /** Literal SQL seguro para as claims (valores já validados/serializados). */
 function literal(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
@@ -62,7 +75,7 @@ export function sessionPreamble(ctx: DbContext): string {
 
 export function sessionRunner(ctx: DbContext): SessionRunner {
   return async <T>(work: (exec: QueryExec) => Promise<T>): Promise<T> => {
-    const client: PoolClient = await getPool().connect();
+    const client: PoolClient = await connect();
     try {
       await client.query(sessionPreamble(ctx));
       const result = await work((sql, params) => client.query(sql, params) as Promise<{ rows: Record<string, unknown>[] }>);
@@ -83,7 +96,7 @@ let catalogPromise: Promise<Catalog> | null = null;
 export function loadCatalog(): Promise<Catalog> {
   if (!catalogPromise) {
     catalogPromise = (async () => {
-      const c = await getPool().connect();
+      const c = await connect();
       try {
         const fks = await c.query<{ name: string; from: string; to: string; from_cols: string[]; to_cols: string[] }>(`
           select k.conname::text as name, k.conrelid::regclass::text as from, k.confrelid::regclass::text as to,

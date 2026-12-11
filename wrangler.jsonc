@@ -4,6 +4,7 @@
   "main": "cloudflare/entry.mjs",
   "compatibility_date": "2025-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "7b29d368bbc1488d8a58c9ac9d3f7e02" }],
   "kv_namespaces": [{ "binding": "ASSETS_KV", "id": "80a35419fb934b518d6b5c423ce38d83" }],
   "workers_dev": true,
   "observability": { "enabled": true, "head_sampling_rate": 1 },

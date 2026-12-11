@@ -33,6 +33,8 @@ async function serve(req, kv) {
 
 export default {
   async fetch(req, env, ctx) {
+    // Banco (Supabase) via Hyperdrive: o client.ts lê DATABASE_URL de process.env.
+    if (env.HYPERDRIVE) process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
     const hit = await serve(req, env.ASSETS_KV);
     if (hit) return hit;
     const assets = { fetch: async (r) => (await serve(new Request(r), env.ASSETS_KV)) ?? new Response("Not found", { status: 404 }) };

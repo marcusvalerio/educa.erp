@@ -53,6 +53,7 @@ export async function requirePlatformMember() {
 // cai na tradução genérica, que nunca vaza detalhe técnico.
 export function dbError(error: { code?: string; message?: string; details?: string }): ApiError {
   const message = error.message ?? "";
+  console.error("[db] erro:", error.code ?? "", message.slice(0, 300), error.details ?? "");
   if (error.code === "42501") {
     return new ApiError("FORBIDDEN", message || "Você não tem permissão para esta operação.", 403);
   }

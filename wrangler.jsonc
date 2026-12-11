@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "atlas-erp",
+  "main": "cloudflare/entry.mjs",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "kv_namespaces": [{ "binding": "ASSETS_KV", "id": "80a35419fb934b518d6b5c423ce38d83" }],
+  "workers_dev": true,
+  "vars": {
+    "AUTH_PROVIDER": "supabase",
+    "LEGACY_SUPABASE_LOGIN": "1",
+    "DATA_BACKEND": "postgres",
+    "DATABASE_POOL_MAX": "1",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://bshvfsxapwwfntowdxyr.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_Z6XYD-S93vEK0uih9TUzPw_RB5zDDKM",
+    "NEON_AUTH_BASE_URL": "https://ep-long-leaf-b86ezbh8.neonauth.c-14.us-east-1.aws.neon.tech/neondb/auth",
+    "NEON_AUTH_SERVICE_EMAIL": "svc-educa@educaerp.com",
+    "BETA_EMAILS": "contatosapiens102@gmail.com"
+  }
+}

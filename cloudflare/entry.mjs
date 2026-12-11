@@ -1,0 +1,40 @@
+// Entrada do Worker do ATLAS.ERP na Cloudflare. Os arquivos estáticos (.open-next/assets) ficam
+// no KV ASSETS_KV (ver upload-assets.py); aqui eles são servidos antes do Next, como o binding de
+// assets faria, e o mesmo leitor substitui env.ASSETS para o OpenNext.
+import next from "../.open-next/worker.js";
+import manifest from "./assets-manifest.json";
+export { DOQueueHandler, DOShardedTagCache, BucketCachePurge } from "../.open-next/worker.js";
+
+function resolve(path) {
+  if (manifest[path]) return path;
+  const idx = path.endsWith("/") ? path + "index.html" : path + "/index.html";
+  if (manifest[idx]) return idx;
+  if (manifest[path + ".html"]) return path + ".html";
+  return null;
+}
+
+async function serve(req, kv) {
+  if (req.method !== "GET" && req.method !== "HEAD") return null;
+  const url = new URL(req.url);
+  let path;
+  try { path = resolve(decodeURIComponent(url.pathname)); } catch { return null; }
+  if (!path) return null;
+  const body = await kv.get(path, "arrayBuffer");
+  if (!body) return null;
+  const immutable = path.startsWith("/_next/static/");
+  return new Response(req.method === "HEAD" ? null : body, {
+    headers: {
+      "content-type": manifest[path],
+      "cache-control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate",
+    },
+  });
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const hit = await serve(req, env.ASSETS_KV);
+    if (hit) return hit;
+    const assets = { fetch: async (r) => (await serve(new Request(r), env.ASSETS_KV)) ?? new Response("Not found", { status: 404 }) };
+    return next.fetch(req, { ...env, ASSETS: assets }, ctx);
+  },
+};

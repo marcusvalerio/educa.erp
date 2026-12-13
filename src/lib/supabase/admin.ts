@@ -34,18 +34,30 @@ export function createAdminClient(): SupabaseClient {
       // Modo híbrido: logins e senhas no Supabase Auth, dados no Neon. Toda conta
       // criada no Supabase é espelhada em auth.users do Neon (mesmo id), que é o
       // alvo das FKs (users.auth_user_id, platform_members…).
-      const authAdmin = supabaseServiceClient().auth.admin;
+      // A service key só é exigida quando uma operação de Auth admin é de fato usada
+      // (criar ou convidar conta): carregar sessões e dados não depende dela.
       type Created = { data: { user: { id: string; email?: string | null; email_confirmed_at?: string | null; app_metadata?: unknown; user_metadata?: unknown } | null }; error: unknown };
-      const mirrored = <A extends unknown[]>(fn: (...args: A) => Promise<Created>) => async (...args: A) => {
-        const result = await fn(...args);
+      const mirrored = (name: "createUser" | "inviteUserByEmail") => async (...args: unknown[]) => {
+        const authAdmin = supabaseServiceClient().auth.admin as unknown as Record<string, (...a: unknown[]) => Promise<Created>>;
+        const result = await authAdmin[name](...args);
         if (!result.error && result.data.user) await mirrorAuthUser(result.data.user);
         return result;
       };
-      const admin = Object.assign(Object.create(authAdmin), {
-        createUser: mirrored(authAdmin.createUser.bind(authAdmin) as never),
-        inviteUserByEmail: mirrored(authAdmin.inviteUserByEmail.bind(authAdmin) as never),
+      const lazy = <T extends object>(get: () => T, extra: Record<string, unknown> = {}): T =>
+        new Proxy(extra as T, {
+          get: (t, k) => {
+            if (k in t) return (t as Record<PropertyKey, unknown>)[k];
+            const target = get();
+            const v = Reflect.get(target, k);
+            return typeof v === "function" ? v.bind(target) : v;
+          },
+        });
+      const admin = lazy(() => supabaseServiceClient().auth.admin, {
+        createUser: mirrored("createUser"),
+        inviteUserByEmail: mirrored("inviteUserByEmail"),
       });
-      cached = { ...data, auth: { ...supabaseServiceClient().auth, admin } } as unknown as SupabaseClient;
+      const auth = lazy(() => supabaseServiceClient().auth, { admin });
+      cached = { ...data, auth } as unknown as SupabaseClient;
       return cached;
     }
     cached = data as unknown as SupabaseClient;

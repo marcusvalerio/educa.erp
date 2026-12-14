@@ -97,6 +97,11 @@ export const consumeProductionMaterialSchema = z.object({
   idempotencyKey: z.string().trim().min(1).optional(),
 });
 
+/** Local de onde sai o componente; null = local padrão da ordem. */
+export const setProductionMaterialLocationSchema = z.object({
+  locationId: z.string().uuid("Local inválido.").nullable(),
+});
+
 export const returnProductionMaterialSchema = z.object({
   quantity: positiveQuantity,
   idempotencyKey: z.string().trim().min(1).optional(),

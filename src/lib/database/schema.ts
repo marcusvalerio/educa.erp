@@ -1139,6 +1139,7 @@ export type ProductionOrderMaterialRow = {
   scrapped_quantity: number;
   unit_id: string;
   lot_id: string | null;
+  location_id: string | null;
   serial_numbers: string[] | null;
   scrap_percentage: number;
   status: ProductionOrderMaterialStatus;

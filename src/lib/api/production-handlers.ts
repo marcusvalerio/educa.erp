@@ -16,6 +16,7 @@ import {
   planProductionOrderSchema,
   registerProductionOutputSchema,
   consumeProductionMaterialSchema,
+  setProductionMaterialLocationSchema,
   returnProductionMaterialSchema,
   registerProductionScrapSchema,
   logProductionOperationSchema,
@@ -605,6 +606,25 @@ export async function listProductionOrderMaterials(request: NextRequest) {
     const { data, error } = await query.order("created_at");
     if (error) throw translatePostgresError(error);
     return NextResponse.json({ success: true, data: data ?? [] });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+// PATCH /api/production-order-materials/:id { locationId } — de onde sai este
+// componente (antes da reserva). locationId nulo = local padrão da ordem.
+export async function setProductionMaterialLocation(request: NextRequest, context: RouteContext) {
+  try {
+    await requireAccess("production_orders.release");
+    const { id } = await context.params;
+    const body = await parseBody(request, setProductionMaterialLocationSchema);
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("fn_set_production_material_location", {
+      p_material_id: id,
+      p_location_id: body.locationId ?? null,
+    });
+    if (error) throw rpcError(error);
+    return NextResponse.json({ success: true, data });
   } catch (error) {
     return jsonError(error);
   }

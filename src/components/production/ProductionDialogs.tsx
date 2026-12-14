@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "@/components/ui/Toast";
 import { useSession } from "@/components/shell/SessionProvider";
 import { Button } from "@/components/ui/Button";
+import { Combobox } from "@/components/ui/Combobox";
 import { FormDialog, filledItems, num, opt, type FieldDef, type FormValues } from "@/components/forms/FormDialog";
 import { SOURCES } from "@/components/forms/sources";
 import { apiGet, apiSend } from "@/lib/api-client";
@@ -189,7 +190,7 @@ export function NewBomDialog({ open, onOpenChange, onCreated }: { open: boolean;
 const OP_FIELDS = (manufactured: (r: Row) => boolean): FieldDef[] => [
   { key: "productId", label: "Produto a fabricar", type: "lookup", source: { ...SOURCES.products, filter: (r: Row) => r.status === "Ativo" && manufactured(r) }, required: true, help: "Só produtos com origem Fabricado e estrutura vigente." },
   { key: "plannedQuantity", label: "Quantidade", type: "number", required: true, default: "1" },
-  { key: "consumptionLocationId", label: "Local dos materiais", type: "lookup", source: SOURCES.locations, required: true, help: "De onde saem os componentes." },
+  { key: "consumptionLocationId", label: "Local padrão dos materiais", type: "lookup", source: SOURCES.locations, required: true, help: "Peças sem saldo aqui saem do endereço onde estão. Dá para trocar no detalhe da ordem." },
   { key: "outputLocationId", label: "Local do produto pronto", type: "lookup", source: SOURCES.locations, required: true },
   { key: "plannedDate", label: "Data planejada", type: "date" },
   {
@@ -284,26 +285,75 @@ export function OutputDialog({ orderId, onClose, onDone }: { orderId: string; on
 }
 
 
-/** Materiais da ordem com consumo (baixa do estoque) do que falta. */
+/** Materiais da ordem: de onde sai cada componente e consumo (baixa do estoque) do que falta. */
 export function OrderMaterials({ orderId, status, onChanged }: { orderId: string; status: string; onChanged: () => void }) {
   const { can } = useSession();
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [defaultLocation, setDefaultLocation] = useState("");
+  const [locNames, setLocNames] = useState<Map<string, string>>(new Map());
+  const [balances, setBalances] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const names = useUnitResolver(true);
+  const canPickLocation = ["draft", "planned", "released"].includes(status) && can("production_orders.release");
 
   useEffect(() => {
     let cancelled = false;
-    cachedGet<Row[]>(`/api/production-order-materials?productionOrderId=${orderId}&r=${reload}`)
-      .then((r) => !cancelled && setRows(r ?? []))
+    apiGet<Row>(`/api/production-orders/${orderId}`)
+      .then((o) => {
+        if (cancelled) return;
+        setDefaultLocation(String(o.consumption_location_id ?? ""));
+        setRows((o.materials as Row[] | undefined) ?? []);
+      })
       .catch(() => !cancelled && setRows([]));
     return () => {
       cancelled = true;
     };
   }, [orderId, reload]);
 
+  useEffect(() => {
+    let cancelled = false;
+    cachedGet<Row[]>(lookupPath(SOURCES.locations.path))
+      .then((r) => !cancelled && setLocNames(new Map((r ?? []).map((x) => [String(x.id), SOURCES.locations.label!(x)]))))
+      .catch(() => undefined);
+    if (canPickLocation) {
+      invalidateCache("/api/stock-balances");
+      cachedGet<Row[]>("/api/stock-balances")
+        .then((r) => !cancelled && setBalances(r ?? []))
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [canPickLocation, reload]);
+
   const pending = (rows ?? []).map((m) => ({ m, left: Math.max(0, num(m.planned_quantity) - num(m.consumed_quantity)) })).filter((x) => x.left > 0);
   const canConsume = status === "in_progress" && can("production_materials.consume") && pending.length > 0;
+
+  /** Endereços com saldo desta peça (mais o atual), com o disponível no rótulo. */
+  function locationOptions(m: Row, current: string) {
+    const product = String(m.component_product_id);
+    const avail = new Map<string, number>();
+    for (const b of balances) if (String(b.product_id) === product && !b.lot_id) avail.set(String(b.location_id), (avail.get(String(b.location_id)) ?? 0) + num(b.available));
+    const ids = new Set([...[...avail.entries()].filter(([, q]) => q > 0).map(([id]) => id), current, defaultLocation].filter(Boolean));
+    return [...ids]
+      .map((id) => ({ value: id, label: `${locNames.get(id) ?? id} · disponível ${num(avail.get(id) ?? 0)}`, q: avail.get(id) ?? 0 }))
+      .sort((a, b) => b.q - a.q)
+      .map(({ value, label }) => ({ value, label }));
+  }
+
+  async function pickLocation(m: Row, locationId: string) {
+    setSaving(String(m.id));
+    try {
+      await apiSend(`/api/production-order-materials/${String(m.id)}`, "PATCH", { locationId: locationId || null });
+      setReload((n) => n + 1);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível trocar o local.");
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function consumeAll() {
     setBusy(true);
@@ -332,18 +382,40 @@ export function OrderMaterials({ orderId, status, onChanged }: { orderId: string
           </Button>
         )}
       </div>
+      {canPickLocation && rows.length > 0 && (
+        <p className="text-xs text-muted-foreground">Cada componente sai do endereço escolhido ao lado. Confira antes de clicar em Liberar e reservar materiais.</p>
+      )}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Sem materiais.</p>
       ) : (
         <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle text-sm">
-          {rows.map((m) => (
-            <li key={String(m.id)} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate">{names.nameOf(String(m.component_product_id))}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                planejado {num(m.planned_quantity)} · reservado {num(m.reserved_quantity)} · consumido {num(m.consumed_quantity)}
-              </span>
-            </li>
-          ))}
+          {rows.map((m) => {
+            const current = String(m.location_id ?? "") || defaultLocation;
+            const editable = canPickLocation && num(m.reserved_quantity) === 0;
+            return (
+              <li key={String(m.id)} className="flex flex-col gap-1.5 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="min-w-0 flex-1 truncate">{names.nameOf(String(m.component_product_id))}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    planejado {num(m.planned_quantity)} · reservado {num(m.reserved_quantity)} · consumido {num(m.consumed_quantity)}
+                  </span>
+                </div>
+                {editable ? (
+                  <Combobox
+                    value={current}
+                    onValueChange={(v) => v && v !== current && pickLocation(m, v)}
+                    options={locationOptions(m, current)}
+                    disabled={saving === String(m.id)}
+                    placeholder="Local do material"
+                    searchPlaceholder="Buscar local..."
+                    emptyText="Nenhum local com saldo desta peça."
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Local: {locNames.get(current) ?? "—"}</span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

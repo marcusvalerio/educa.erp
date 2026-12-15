@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, Building2, Check, ChevronsUpDown, Info, KeyRound, Landmark, LayoutGrid, LogOut, MapPin, Monitor, Moon, Search, Settings2, Sun } from "lucide-react";
+import { AlertTriangle, Bell, Building2, Check, ChevronsUpDown, Info, KeyRound, Landmark, LayoutGrid, LogOut, MapPin, Monitor, Moon, Search, Settings2, Sun } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Avatar, Segmented } from "@/components/ui/Controls";
 import { Kbd } from "@/components/ui/Feedback";
@@ -214,9 +214,29 @@ export function NotificationsButton() {
     };
   }, [approvalsAllowed]);
 
+  const [dismissed, setDismissed] = useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    try {
+      return new Set(JSON.parse(sessionStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const dismiss = (ids: string[]) =>
+    setDismissed((prev) => {
+      const next = new Set([...prev, ...ids]);
+      try {
+        sessionStorage.setItem(DISMISSED_KEY, JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  const popups = (alerts ?? []).filter((a) => !dismissed.has(a.id));
+
   const urgent = (alerts ?? []).filter((a) => a.kind === "overdue" || a.kind === "late").length;
   const count = (alerts?.length ?? 0) + approvals.length;
   return (
+    <>
+    <AlertPopups items={popups} onDismiss={dismiss} />
     <Popover>
       <PopoverTrigger aria-label={count > 0 ? `Notificações: ${count}` : "Notificações"} className={cn(iconButton("default"), "relative")}>
         <Bell size={16} />
@@ -278,6 +298,60 @@ export function NotificationsButton() {
         </div>
       </PopoverContent>
     </Popover>
+    </>
+  );
+}
+
+const DISMISSED_KEY = "atlas-alertas-dispensados";
+const POPUP_STYLE: Record<AlertItem["kind"], { box: string; label: string }> = {
+  overdue: { box: "border-danger-fg/50 bg-danger-bg", label: "Vencido" },
+  late: { box: "border-danger-fg/50 bg-danger-bg", label: "Atrasado" },
+  due_soon: { box: "border-accent/60 bg-surface", label: "Vence em breve" },
+  pending: { box: "border-accent/60 bg-surface", label: "Pendente" },
+  low_stock: { box: "border-border bg-surface", label: "Estoque baixo" },
+};
+
+// Caixas que aparecem no canto da tela ao entrar no sistema (e quando surge
+// algo novo). "Dispensar" esconde até o fim da sessão do navegador; o aviso
+// continua no sino enquanto a pendência existir.
+function AlertPopups({ items, onDismiss }: { items: AlertItem[]; onDismiss: (ids: string[]) => void }) {
+  if (items.length === 0) return null;
+  const shown = items.slice(0, 3);
+  const rest = items.length - shown.length;
+  return (
+    <div role="region" aria-label="Avisos" className="fixed right-4 bottom-4 z-50 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2">
+      {shown.map((a) => {
+        const st = POPUP_STYLE[a.kind];
+        return (
+          <div key={a.id} role="alert" className={cn("rounded-lg border p-3 shadow-lg", st.box)}>
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={16} className={cn("mt-0.5 shrink-0", a.kind === "overdue" || a.kind === "late" ? "text-danger-fg" : "text-muted-foreground")} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{st.label}</p>
+                <p className="text-sm font-medium text-foreground">{a.title}</p>
+                <p className="text-xs text-muted-foreground tabular-nums">{a.detail}</p>
+                <div className="mt-2 flex gap-3 text-xs">
+                  <Link href={a.href} onClick={() => onDismiss([a.id])} className="font-medium text-foreground underline underline-offset-2">
+                    Abrir
+                  </Link>
+                  <button type="button" onClick={() => onDismiss([a.id])} className="text-muted-foreground hover:text-foreground">
+                    Dispensar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      {rest > 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg">
+          <span className="text-muted-foreground">Mais {rest} aviso{rest > 1 ? "s" : ""} no sino 🔔</span>
+          <button type="button" onClick={() => onDismiss(items.map((i) => i.id))} className="font-medium text-foreground hover:underline">
+            Dispensar todos
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

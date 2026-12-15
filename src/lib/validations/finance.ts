@@ -56,6 +56,11 @@ export const updateFinancialAccountSchema = z.object({
   notes: z.string().trim().optional(),
 });
 
+export const adjustFinancialAccountBalanceSchema = z.object({
+  newBalance: z.coerce.number({ message: "Informe o novo saldo." }).finite(),
+  reason: z.string().trim().max(200).optional(),
+});
+
 // ----------------------------------------------------------------- Parcelas
 const installmentSchema = z.object({
   dueDate: z.string().trim().min(1, "Informe o vencimento da parcela."),

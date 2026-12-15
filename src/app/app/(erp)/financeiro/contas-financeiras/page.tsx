@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Scale } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { useSession } from "@/components/shell/SessionProvider";
@@ -25,6 +25,11 @@ const CREATE_FIELDS: FieldDef[] = [
   { key: "notes", label: "Observações", type: "textarea" },
 ];
 
+const ADJUST_FIELDS: FieldDef[] = [
+  { key: "newBalance", label: "Novo saldo (R$)", type: "money", required: true },
+  { key: "reason", label: "Motivo", type: "text", placeholder: "Ex.: saldo inicial do caixa, conferência do extrato" },
+];
+
 const EDIT_FIELDS: FieldDef[] = [
   { key: "name", label: "Nome", type: "text", required: true },
   { key: "bankName", label: "Banco", type: "text" },
@@ -38,6 +43,7 @@ export default function ContasFinanceirasPage() {
   const { can } = useSession();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<FinancialAccountRow | null>(null);
+  const [adjusting, setAdjusting] = useState<FinancialAccountRow | null>(null);
   const [refresh, setRefresh] = useState(0);
   const reload = () => {
     invalidateCache("/api/financial-accounts");
@@ -72,9 +78,14 @@ export default function ContasFinanceirasPage() {
           subtitle: (row) => `${row.code} · ${typeLabel(row.type)}`,
           actions: (row) =>
             can("financial_accounts.update") ? (
-              <Button size="sm" variant="secondary" onClick={() => setEditing(row)}>
-                <Pencil size={14} aria-hidden /> Editar
-              </Button>
+              <>
+                <Button size="sm" variant="secondary" onClick={() => setAdjusting(row)}>
+                  <Scale size={14} aria-hidden /> Ajustar saldo
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setEditing(row)}>
+                  <Pencil size={14} aria-hidden /> Editar
+                </Button>
+              </>
             ) : null,
         }}
         emptyDescription="Cadastre a primeira pelo botão Nova conta."
@@ -106,12 +117,32 @@ export default function ContasFinanceirasPage() {
           size="md"
         />
       )}
+      {adjusting && (
+        <FormDialog
+          open
+          onOpenChange={(o) => !o && setAdjusting(null)}
+          title={`Ajustar saldo de ${adjusting.code}`}
+          description={`Saldo atual: ${Number(adjusting.current_balance).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. A diferença entra como crédito ou débito no extrato da conta.`}
+          submitLabel="Ajustar saldo"
+          fields={ADJUST_FIELDS}
+          initial={{ newBalance: String(adjusting.current_balance ?? 0), reason: "" }}
+          path={`/api/financial-accounts/${adjusting.id}/adjust-balance`}
+          toBody={(v) => ({ newBalance: num(v.newBalance), reason: opt(v.reason) })}
+          invalidate={["/api/financial-accounts"]}
+          onCreated={() => {
+            toast.success("Saldo ajustado.");
+            setAdjusting(null);
+            reload();
+          }}
+          size="md"
+        />
+      )}
       {editing && (
         <FormDialog
           open
           onOpenChange={(o) => !o && setEditing(null)}
           title={`Editar ${editing.code}`}
-          description="Código, tipo e saldos não são editáveis."
+          description="Código e tipo não são editáveis. Para mudar o saldo, use Ajustar saldo."
           submitLabel="Salvar"
           method="PATCH"
           fields={EDIT_FIELDS}

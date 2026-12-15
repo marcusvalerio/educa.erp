@@ -53,10 +53,13 @@ async function getData(url: string): Promise<Record<string, unknown> | null> {
 }
 
 function supplierParty(s: Record<string, unknown> | null): DanfeParty {
+  // A API de fornecedores devolve os campos em português (razaoSocial, documento...).
+  const f = (pt: string, col: string) => s?.[pt] ?? s?.[col];
   return {
-    document: digits(s?.document), name: str(s?.legal_name || s?.trade_name), tradeName: str(s?.trade_name), ie: str(s?.state_registration),
-    street: str(s?.address), number: str(s?.address_number), complement: str(s?.address_complement), district: str(s?.neighborhood),
-    city: str(s?.city), uf: str(s?.state), zip: digits(s?.zip_code), phone: str(s?.phone),
+    document: digits(f("documento", "document")), name: str(f("razaoSocial", "legal_name") || f("nomeFantasia", "trade_name")), tradeName: str(f("nomeFantasia", "trade_name")),
+    ie: str(f("inscricaoEstadual", "state_registration")), street: str(f("endereco", "address")), number: str(f("numero", "address_number")),
+    complement: str(f("complemento", "address_complement")), district: str(f("bairro", "neighborhood")), city: str(f("cidade", "city")),
+    uf: str(f("estado", "state")), zip: digits(f("cep", "zip_code")), phone: str(f("telefone", "phone")),
   };
 }
 

@@ -14,6 +14,7 @@ import {
   costCenterSchema,
   createFinancialAccountSchema,
   updateFinancialAccountSchema,
+  adjustFinancialAccountBalanceSchema,
   createAccountsPayableSchema,
   generateAccountsPayableFromReceiptSchema,
   updateAccountsPayableSchema,
@@ -260,6 +261,24 @@ export async function createFinancialAccount(request: NextRequest) {
     });
     if (error) throw rpcError(error);
     return NextResponse.json({ success: true, data }, { status: 201 });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+export async function adjustFinancialAccountBalance(request: NextRequest, context: RouteContext) {
+  try {
+    await requireAccess("financial_accounts.update");
+    const { id } = await context.params;
+    const body = await parseBody(request, adjustFinancialAccountBalanceSchema);
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("fn_adjust_financial_account_balance", {
+      p_account_id: id,
+      p_new_balance: body.newBalance,
+      p_reason: body.reason ?? null,
+    });
+    if (error) throw rpcError(error);
+    return NextResponse.json({ success: true, data });
   } catch (error) {
     return jsonError(error);
   }

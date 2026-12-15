@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, Building2, Check, ChevronsUpDown, Info, KeyRound, Landmark, LayoutGrid, LogOut, MapPin, Monitor, Moon, Search, Settings2, Sun } from "lucide-react";
+import { AlertTriangle, Bell, Building2, Check, ChevronsUpDown, Info, KeyRound, Landmark, LayoutGrid, LogOut, MapPin, Monitor, Moon, Search, Settings2, Sun } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Avatar, Segmented } from "@/components/ui/Controls";
 import { Kbd } from "@/components/ui/Feedback";
@@ -162,9 +162,9 @@ export function UnitSwitcher() {
 }
 
 // ------------------------------------------------------------ notificações
-// Única fonte real de pendências pessoais hoje: aprovações de workflow
-// atribuídas ao usuário (fn_workflow_pending_approvals). Sem permissão
-// workflow.view, o sino nem aparece — nenhum indicador fictício.
+// Sino: alertas calculados na hora (/api/alerts: contas vencendo/vencidas,
+// pedidos atrasados, estoque abaixo do mínimo, notas a emitir) + aprovações
+// de workflow atribuídas ao usuário. Atualiza a cada 2 minutos.
 type PendingApproval = {
   approval_id: string;
   workflow_name: string;
@@ -173,57 +173,114 @@ type PendingApproval = {
   due_at: string | null;
   started_at: string;
 };
+type AlertItem = { id: string; kind: "overdue" | "due_soon" | "late" | "low_stock" | "pending"; title: string; detail: string; href: string };
+
+const ALERT_TONE: Record<AlertItem["kind"], string> = {
+  overdue: "bg-danger-fg",
+  late: "bg-danger-fg",
+  due_soon: "bg-accent",
+  pending: "bg-accent",
+  low_stock: "bg-subtle-foreground",
+};
 
 export function NotificationsButton() {
   const { can } = useSession();
-  const allowed = can("workflow.view");
-  const [items, setItems] = useState<PendingApproval[] | null>(null);
+  const approvalsAllowed = can("workflow.view");
+  const [alerts, setAlerts] = useState<AlertItem[] | null>(null);
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [failed, setFailed] = useState(false);
   const [now] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!allowed) return;
     let cancelled = false;
-    apiGet<PendingApproval[]>("/api/approvals/pending")
-      .then((data) => !cancelled && setItems(Array.isArray(data) ? data : []))
-      .catch(() => !cancelled && setFailed(true));
+    const load = () => {
+      apiGet<AlertItem[]>("/api/alerts")
+        .then((data) => {
+          if (cancelled) return;
+          setAlerts(Array.isArray(data) ? data : []);
+          setFailed(false);
+        })
+        .catch(() => !cancelled && setFailed(true));
+      if (approvalsAllowed)
+        apiGet<PendingApproval[]>("/api/approvals/pending")
+          .then((data) => !cancelled && setApprovals(Array.isArray(data) ? data : []))
+          .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 120_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [allowed]);
+  }, [approvalsAllowed]);
 
-  if (!allowed) return null;
-  const count = items?.length ?? 0;
+  const [dismissed, setDismissed] = useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    try {
+      return new Set(JSON.parse(sessionStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const dismiss = (ids: string[]) =>
+    setDismissed((prev) => {
+      const next = new Set([...prev, ...ids]);
+      try {
+        sessionStorage.setItem(DISMISSED_KEY, JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  const popups = (alerts ?? []).filter((a) => !dismissed.has(a.id));
 
+  const urgent = (alerts ?? []).filter((a) => a.kind === "overdue" || a.kind === "late").length;
+  const count = (alerts?.length ?? 0) + approvals.length;
   return (
+    <>
+    <AlertPopups items={popups} onDismiss={dismiss} />
     <Popover>
-      <PopoverTrigger aria-label={count > 0 ? `Pendências: ${count}` : "Pendências"} className={cn(iconButton("default"), "relative")}>
+      <PopoverTrigger aria-label={count > 0 ? `Notificações: ${count}` : "Notificações"} className={cn(iconButton("default"), "relative")}>
         <Bell size={16} />
         {count > 0 && (
-          <span className="absolute top-1 right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-semibold text-warning-contrast tabular-nums ring-2 ring-background">
+          <span
+            className={cn(
+              "absolute top-1 right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[9px] font-semibold tabular-nums ring-2 ring-background",
+              urgent > 0 ? "bg-danger-fg text-white" : "bg-accent text-warning-contrast"
+            )}
+          >
             {count > 9 ? "9+" : count}
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)] p-0">
         <div className="border-b border-border-subtle px-3.5 py-3">
-          <p className="text-sm font-semibold tracking-title">Aprovações pendentes</p>
-          <p className="text-xs text-subtle-foreground">Etapas de workflow aguardando sua decisão.</p>
+          <p className="text-sm font-semibold tracking-title">Notificações</p>
+          <p className="text-xs text-subtle-foreground">Vencimentos, atrasos, estoque baixo, notas a emitir e aprovações.</p>
         </div>
-        <div className="max-h-80 overflow-y-auto">
-          {failed ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Não foi possível carregar as pendências.</p>
-          ) : items === null ? (
+        <div className="max-h-96 overflow-y-auto">
+          {failed && alerts === null ? (
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Não foi possível carregar as notificações.</p>
+          ) : alerts === null ? (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">Carregando...</p>
-          ) : items.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Nenhuma aprovação aguardando você.</p>
+          ) : count === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Nada pendente. Tudo em dia.</p>
           ) : (
             <ul className="divide-y divide-border-subtle">
-              {items.map((item) => {
+              {alerts.map((a) => (
+                <li key={a.id}>
+                  <Link href={a.href} className="flex gap-2.5 px-3 py-2.5 hover:bg-surface-hover">
+                    <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", ALERT_TONE[a.kind])} aria-hidden />
+                    <span className="min-w-0">
+                      <span className="block text-sm text-foreground">{a.title}</span>
+                      <span className="block text-xs text-muted-foreground tabular-nums">{a.detail}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+              {approvals.map((item) => {
                 const overdue = item.due_at ? new Date(item.due_at).getTime() < now : false;
                 return (
                   <li key={item.approval_id} className="px-3 py-2.5">
-                    <p className="text-sm text-foreground">{item.step_name}</p>
+                    <p className="text-sm text-foreground">Aprovação: {item.step_name}</p>
                     <p className="text-xs text-muted-foreground">
                       {item.workflow_name} · {item.entity_type}
                     </p>
@@ -241,6 +298,60 @@ export function NotificationsButton() {
         </div>
       </PopoverContent>
     </Popover>
+    </>
+  );
+}
+
+const DISMISSED_KEY = "atlas-alertas-dispensados";
+const POPUP_STYLE: Record<AlertItem["kind"], { box: string; label: string }> = {
+  overdue: { box: "border-danger-fg/50 bg-danger-bg", label: "Vencido" },
+  late: { box: "border-danger-fg/50 bg-danger-bg", label: "Atrasado" },
+  due_soon: { box: "border-accent/60 bg-surface", label: "Vence em breve" },
+  pending: { box: "border-accent/60 bg-surface", label: "Pendente" },
+  low_stock: { box: "border-border bg-surface", label: "Estoque baixo" },
+};
+
+// Caixas que aparecem no canto da tela ao entrar no sistema (e quando surge
+// algo novo). "Dispensar" esconde até o fim da sessão do navegador; o aviso
+// continua no sino enquanto a pendência existir.
+function AlertPopups({ items, onDismiss }: { items: AlertItem[]; onDismiss: (ids: string[]) => void }) {
+  if (items.length === 0) return null;
+  const shown = items.slice(0, 3);
+  const rest = items.length - shown.length;
+  return (
+    <div role="region" aria-label="Avisos" className="fixed right-4 bottom-4 z-50 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2">
+      {shown.map((a) => {
+        const st = POPUP_STYLE[a.kind];
+        return (
+          <div key={a.id} role="alert" className={cn("rounded-lg border p-3 shadow-lg", st.box)}>
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={16} className={cn("mt-0.5 shrink-0", a.kind === "overdue" || a.kind === "late" ? "text-danger-fg" : "text-muted-foreground")} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{st.label}</p>
+                <p className="text-sm font-medium text-foreground">{a.title}</p>
+                <p className="text-xs text-muted-foreground tabular-nums">{a.detail}</p>
+                <div className="mt-2 flex gap-3 text-xs">
+                  <Link href={a.href} onClick={() => onDismiss([a.id])} className="font-medium text-foreground underline underline-offset-2">
+                    Abrir
+                  </Link>
+                  <button type="button" onClick={() => onDismiss([a.id])} className="text-muted-foreground hover:text-foreground">
+                    Dispensar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      {rest > 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg">
+          <span className="text-muted-foreground">Mais {rest} aviso{rest > 1 ? "s" : ""} no sino 🔔</span>
+          <button type="button" onClick={() => onDismiss(items.map((i) => i.id))} className="font-medium text-foreground hover:underline">
+            Dispensar todos
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

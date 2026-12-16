@@ -31,8 +31,27 @@ async function serve(req, kv) {
   });
 }
 
+// Modo apresentação: com o secret PRESENTATION_KEY definido, só entra quem abriu uma vez
+// o endereço /?chave=<PRESENTATION_KEY> (fica um cookie de 12 h). Os outros veem um aviso.
+// Para liberar de novo para todos, apague o secret PRESENTATION_KEY.
+const GATE_COOKIE = "atlas_apresentacao";
+function presentationGate(req, env) {
+  const key = env.PRESENTATION_KEY;
+  if (!key) return null;
+  const url = new URL(req.url);
+  if (url.searchParams.get("chave") === key) {
+    url.searchParams.delete("chave");
+    return new Response(null, { status: 302, headers: { location: url.pathname + url.search, "set-cookie": `${GATE_COOKIE}=${key}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Lax` } });
+  }
+  const cookie = req.headers.get("cookie") || "";
+  if (cookie.split(/;\s*/).includes(`${GATE_COOKIE}=${key}`)) return null;
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ATLAS.ERP</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;text-align:center;padding:24px"><div><h1 style="font-size:24px;margin:0 0 8px">ATLAS.ERP em apresentação</h1><p style="margin:0;color:#94a3b8">O sistema está reservado para as apresentações agora. Volte daqui a pouco.</p></div></body></html>`, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "retry-after": "1800", "cache-control": "no-store" } });
+}
+
 export default {
   async fetch(req, env, ctx) {
+    const gated = presentationGate(req, env);
+    if (gated) return gated;
     // Banco (Supabase) via Hyperdrive: o client.ts lê DATABASE_URL de process.env.
     if (env.HYPERDRIVE) process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
     const hit = await serve(req, env.ASSETS_KV);
